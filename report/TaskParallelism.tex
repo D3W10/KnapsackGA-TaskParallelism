@@ -1,0 +1,257 @@
+\documentclass[11pt]{article}
+
+\usepackage{fontspec}
+\setmainfont{SF Pro Text}
+\setmonofont{MesloLGS Nerd Font Mono}
+
+\usepackage{xcolor}
+\definecolor{blue600}{HTML}{2563eb}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{enumitem}
+\setlist[itemize]{itemsep=0pt}
+\usepackage{caption2}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    urlcolor=blue600,
+    linkcolor=black
+}
+
+\usepackage{setspace}
+\onehalfspacing
+\setlength{\parskip}{6pt}
+\setlength{\headheight}{14pt}
+\usepackage{graphicx}
+\usepackage{fancyhdr}
+\usepackage{float}
+\usepackage{listings}
+\lstset{
+    basicstyle=\ttfamily\color{blue600},
+    breaklines=true,
+    breakatwhitespace=false,
+    frame=single
+}
+
+\usepackage{tocloft}
+\renewcommand{\cftdot}{.}
+\renewcommand{\cftdotsep}{1}
+\renewcommand{\cftsecleader}{\cftdotfill{\cftdotsep}}
+\renewcommand{\labelitemi}{\large$\bullet$}
+
+\title{Genetic Algorithm for the Knapsack Problem}
+\author{Daniel Nunes}
+\date{\today}
+\renewcommand*\contentsname{Table of Contents}
+
+\begin{document}
+
+\begin{titlepage}
+    \noindent
+    \begin{minipage}[t]{0.5\textwidth}
+        \includegraphics[width=5cm]{assets/ulisboa.png}
+    \end{minipage}%
+    \hfill
+    \begin{minipage}[t]{0.5\textwidth}
+        \raggedleft
+        \includegraphics[width=5cm]{assets/fcul.png}
+    \end{minipage}
+
+    \centering
+    \vfill
+
+    {\Huge\bfseries Genetic Algorithm for the Knapsack Problem\par}
+
+    \vspace{0.5cm}
+
+    {\Large\itshape Assignment \#1\par}
+
+    \vfill
+
+    {\large\bfseries Made by}\\
+    \vspace{0.1cm}
+    {\large Daniel Nunes, Nº66462}
+
+    \vspace{0.7cm}
+
+    {\large\bfseries Teacher}\\
+    \vspace{0.1cm}
+    {\large Wellington Oliveira}
+
+    \vspace{0.7cm}
+
+    {\large Lisbon\\\today}
+\end{titlepage}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{Daniel Nunes, Nº66462}
+\fancyhead[R]{Programação Paralela e Concorrente}
+\fancyfoot[C]{\thepage}
+
+\newpage
+\tableofcontents
+
+\newpage
+
+\section{Objective}
+
+The goal of this program is to solve the Knapsack problem by using a Genetic Algorithm. The algorithm begins with a population of random solutions, evaluates their fitness (if they're good solutions) and iteratively improves them using selection, crossover and mutation processes.
+
+The objective of this assignment is to parallelize the program above using multiple methods and compare them. The following mechanisms were used:
+
+\begin{itemize}
+    \item Parallel Streams (in Java);
+    \item Completable Futures (in Java);
+    \item Spinlock;
+    \item Fork/Join with work stealing.
+\end{itemize}
+
+These were the chosen mechanisms to try distinct types of parallelism (both high and low level).
+
+In order to do a benchmark, the final program was ran 35 times, 5 of which were considered warmup and as such, did not count towards the final results.
+
+\section{Sequential version}
+
+The sequential version, as expected is the slowest version of the program {\bfseries by far} as seen on Figure~\ref{fig:boxplot}. The average time of execution is {\bfseries 63295,7 ms}.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.8\textwidth]{assets/boxplot.png}
+    \caption{Boxplot comparing the speeds of all the mechanisms}
+    \label{fig:boxplot}
+\end{figure}
+
+This version is not optimized as it is not using all the available CPU power available in multi-core machines. So on the next chapter we will see how the different mechanisms perform and how they compare to the sequential version.
+
+\section{Parallelism techniques}
+
+The following mechanisms were implemented, each on its own Java class. The \lstinline|Main| class has code that test each of them, one at a time.
+
+In order to test and benchmark the numerous algorithms, two flags were added and can be used when running the program:
+\begin{itemize}
+    \item {\bfseries -b} - Starts up the benchmark and writes a CSV with the results;
+    \item {\bfseries -v} - By default, logs are reduced to avoid many lines of text being printed, this flag disables that.
+\end{itemize}
+
+\subsection{Parallel Streams}
+
+Java's Parallel Streams is a high-level modern parallelism solution that is simple and handles task partitioning, thread scheduling and work stealing (by using ForkJoinPool) by its own without too much code.
+
+In order to implement this mechanism, first a search had to be done in order to find the most compute-intensive parts. The following parts were selected for parallelization:
+\begin{itemize}
+    \item Generate a random population of values;
+    \item Select the best one out of the population;
+    \item Crossover of values;
+    \item Mutation of values.
+\end{itemize}
+
+This mechanism was one of the easiest to implement without many changes to the original code. Most of the \lstinline|for| loops were replaced by integer streams that are limited by range, and from there the \lstinline|.parallel()| method is called, letting the API know that parallelization should be used (all the thread instantiation is done automatically by the language, in this case, creating the \lstinline|ForkJoinPool|). After that, stream manipulation methods were used to obtain the wanted results.
+
+The stream version has an average time of execution of {\bfseries 16735,4 ms}, about {\bfseries 73.6\%} faster than the sequential version.
+
+\subsection{Completable Futures}
+
+The completable futures allow you to setup asynchronous work (which means threads don't have to block waiting for results) that can later be executed and combined when the results are ready. Like Streams it is also a high-level abstraction from low-level concepts.
+
+The selected parts for parallelization were the same as the Parallel Streams. The idea was to create as many \lstinline|CompletableFuture|'s as the number of threads supported by the operating system. Each of those instances would be assigned a chunk of work to do asynchronous, in order to wait for all of them to finish, the static method \lstinline|allOf| was called, passing the list of futures as an array.
+
+Methods from the \lstinline|CompletableFuture| class were used to manipulate data, especially the \lstinline|thenApply| method to combine the values.
+
+The average time of execution using \lstinline|CompletableFuture|'s is about {\bfseries 20480,9 ms}, about {\bfseries 67.6\%} faster than the sequential version.
+
+\subsection{Spinlock}
+
+Spinlock is a low-level parallelism solution that is very perfomant due to the low overhead. Unlike other mechanisms, spinlock doesn't put a thread to sleep when the lock is unavailable, reducing context switching. It's good for short critical sections.
+
+To implement this mechanism, the first step was to parallelize the program by creating as many threads as the max value supported by the operating system. Secondly there was the need to identify where the spinlock was needed, which happens when we select the best value out of the analysed values (on \lstinline|bestOfPopulation()|). The spinlock itself is composed by a \lstinline|while| loop that continuously tries to set the value "1" if the expected value is "0", if the condition is not met, the thread will continue on spinlock until suck condition is met. When the thread gets access to the atomic memory, it will then place it's best time on the target variable if its fitness is better than the one currently stored.
+
+The spinlock version has an average time of execution of {\bfseries 17855,2 ms}, about {\bfseries 71.8\%} faster than the sequential version.
+
+\subsection{Fork/Join with work stealing}
+
+The Fork/Join mechanism recursively splits (or forks) a task into smaller sub-tasks and then combines them (joins) to produce the final result. Work stealing allows idle threads to "steal" unfinished tasks from others to balance the load.
+
+The implementation of this mechanism was the one that required more code changes in order to use the \lstinline|ForkJoinPool|. For each of the tasks that parallelism is needed, a class had to be created (a class that extends \lstinline|RecursiveAction|) that contains one single method, \lstinline|compute()|. Inside this method we apply the "divide and conquer" strategy until we hit a certain threshold (a depth limit), that's when the task starts to be executed.
+
+The threshold was chosen based on the thumb rule where the threshold ratio should be 100:1. Since the population size is 100000, the threshold chosen was 1000 ($100000/100=1000$).
+
+The average time of execution using the Fork/Join is about {\bfseries 17504,3 ms}, about {\bfseries 72.3\%} faster than the sequential version.
+
+\section{Plots}
+
+On Figure~\ref{fig:boxplot_s}, we have a boxplot that shows the median, spread and the outliers for all the mechanisms used (without the sequential version, refer to Figure~\ref{fig:boxplot} for the full graph). From this graph we can see that streams is the fastest among the other mechanisms, spinlock also presents 2 odd outlier values (runs that took longer than usual). We can also see that the \lstinline|CompletableFuture| version took the longest.
+
+\vspace{0.5cm}
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.85\textwidth]{assets/boxplot_no_sequential.png}
+    \caption{Boxplot comparing the speeds of all the mechanisms (without sequential)}
+    \label{fig:boxplot_s}
+\end{figure}
+
+Below are two plots (Figure~\ref{fig:dotted} and Figure~\ref{fig:dotted_s}) with the results of every run made with said mechanism. All the mechanisms stayed quite consistent through all the iterations except on the 10th and 15th run where there's a noticeable spike on the Spinlock and Fork/Join mechanisms. This spike should exist because the machine was busy doing other tasks external to this program.
+
+\begin{center}
+    \begin{minipage}[t]{0.49\textwidth}
+        \includegraphics[width=\textwidth]{assets/dotted.png}
+        \captionof{figure}{\centering Results of all benchmark iterations}
+        \label{fig:dotted}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[t]{0.49\textwidth}
+        \includegraphics[width=\textwidth]{assets/dotted_no_sequential.png}
+        \captionof{figure}{\centering Results of all benchmark iterations (without sequential)}
+        \label{fig:dotted_s}
+    \end{minipage}
+\end{center}
+
+\subsection{Statistic tests}
+
+Some statistical tests were also made to compare distributions. Their results were as follows:
+
+\subsubsection{Overall comparison}
+
+{\bfseries One-way ANOVA:} F=49028.7350, p-value=0.0000000000
+
+\noindent{\bfseries Kruskal-Wallis:} H=131.5349, p-value=0.0000000000
+\vspace{0.3cm}
+
+\noindent We can see that there's a significant difference (when \alpha=0.05):
+\begin{itemize}
+    \item {\bfseries F} is the ratio that compares the variation between the mean of the mechanism times to the variation within the times themselves. Since {\bfseries F} has a high value, it means that the differences between times is much larger than what we would expect if it happened "just by chance";
+    \item {\bfseries H} is calculated by ranking all the data and then measuring how far the time sums are from what would be expected if all times were similar. Since {\bfseries H} also has a high value, it means that at least one mechanism is different in distribution.
+\end{itemize}
+
+\subsubsection{Pairwise Comparisons (Mann-Whitney U Test)}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{ll}
+        \hline
+        {\bfseries Comparison} & {\bfseries p-value} \\
+        \hline
+        Streams vs CompletableFuture & 0.000000 \\
+        Streams vs Spinlock & 0.000000 \\
+        Streams vs Fork/Join & 0.000000 \\
+        Streams vs Sequential & 0.000000 \\
+        CompletableFuture vs Spinlock & 0.000000 \\
+        CompletableFuture vs Fork/Join & 0.000000 \\
+        CompletableFuture vs Sequential & 0.000000 \\
+        Spinlock vs Fork/Join & 0.000087 \\
+        Spinlock vs Sequential & 0.000000 \\
+        ForkJoin vs Sequential & 0.000000 \\
+        \hline
+    \end{tabular}
+    \caption{Pairwise comparisons with p-values and significance levels (\alpha=0.005)}
+    \label{tab:comparison}
+\end{table}
+
+From Table~\ref{tab:comparison} we can see that the comparison between mechanisms gives a very small p-value, meaning that they very distinc from each other and their values are "trustworthy". Spinlock and Fork/Join have slight higher p-value but it's still not significant (p\leq\alpha)
+
+\section{Conclusion}
+
+The mechanism that preformed the best out of the ones that were implemented and, as such, is the best to parallelize this program is the parallel streams in Java. Besides being the fastest it is also the one that requires less code changes in order to be implemented.
+
+\end{document}
