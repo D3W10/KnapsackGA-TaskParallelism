@@ -28,7 +28,7 @@ public class KnapsackGA {
                 population[i].measureFitness();
             }
 
-            // Step 2 - Print the best individual so far.
+            // Step 2 - Print the best individual so far
             Individual best = bestOfPopulation();
             if (!verbose && generation != 0) {
                 System.out.print("\033[1A");
@@ -38,10 +38,9 @@ public class KnapsackGA {
 
             // Step 3 - Find parents to mate (cross-over)
             Individual[] newPopulation = new Individual[POP_SIZE];
-            newPopulation[0] = best; // The best individual remains
+            newPopulation[0] = best;
 
             for (int i = 1; i < POP_SIZE; i++) {
-                // We select two parents, using a tournament.
                 Individual parent1 = tournament(TOURNAMENT_SIZE, r);
                 Individual parent2 = tournament(TOURNAMENT_SIZE, r);
 

@@ -39,7 +39,7 @@ impl KnapsackGA {
 
             // Step 3 - Find parents to mate (cross-over)
             let mut new_population = Vec::with_capacity(POP_SIZE);
-            new_population.push(best.clone()); // The best individual remains
+            new_population.push(best.clone());
 
             for _ in 1..POP_SIZE {
                 let parent1 = Self::tournament(&self.population, &mut self.rng);
@@ -48,6 +48,7 @@ impl KnapsackGA {
                 new_population.push(parent1.crossover_with(parent2, &mut self.rng));
             }
 
+            // Step 4 - Mutate
             for i in 1..POP_SIZE {
                 if self.rng.gen::<f64>() < PROB_MUTATION {
                     new_population[i].mutate(&mut self.rng);
