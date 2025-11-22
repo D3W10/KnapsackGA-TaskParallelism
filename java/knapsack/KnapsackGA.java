@@ -9,7 +9,6 @@ public class KnapsackGA {
     private static final int TOURNAMENT_SIZE = 3;
 
     private final Random r = new Random();
-
     private Individual[] population = new Individual[POP_SIZE];
 
     public KnapsackGA() {

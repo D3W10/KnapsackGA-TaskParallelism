@@ -21,7 +21,7 @@ fn main() {
     let values: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
     let weights: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
 
-    println!("\n\n\n===  Sequential (Rust)  ===\n");
+    println!("\n===  Sequential (Rust)  ===\n");
     let start = Instant::now();
     
     let mut ga = KnapsackGA::new();

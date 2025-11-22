@@ -1,4 +1,5 @@
 out/
 rust/target/
+*.class
 *.csv
 *.png
