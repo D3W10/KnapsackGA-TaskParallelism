@@ -31,7 +31,6 @@ public class Main {
                 System.out.println("\n===  Sequential (Java)  ===\n");
                 ms = System.currentTimeMillis();
                 new KnapsackGA().run(verbose);
-
             } else {
                 System.out.println("\n===  Actor Model (Java)  ===\n");
                 ms = System.currentTimeMillis();

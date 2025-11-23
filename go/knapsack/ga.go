@@ -6,6 +6,13 @@ import (
 	"time"
 )
 
+const (
+	NGenerations   = 500
+	PopSize        = 100000
+	ProbMutation   = 0.5
+	TournamentSize = 3
+)
+
 type KnapsackGA struct {
 	Population []Individual
 	Rng        *rand.Rand

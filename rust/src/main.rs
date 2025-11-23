@@ -1,6 +1,8 @@
 mod knapsack;
+mod actormodel;
 
 use knapsack::ga::KnapsackGA;
+use knapsack::ga_actor::KnapsackGAActor;
 use knapsack::individual::GENE_SIZE;
 use rand::prelude::*;
 use rand::rngs::StdRng;
@@ -10,23 +12,89 @@ use std::time::Instant;
 fn main() {
     let args: Vec<String> = env::args().collect();
     let mut verbose = false;
+    let mut actor_model = false;
+    let mut benchmark = false;
 
     for arg in &args {
         if arg == "-v" {
             verbose = true;
+        } else if arg == "-c" {
+            actor_model = true;
+        } else if arg == "-b" {
+            benchmark = true;
         }
     }
+
+    if !benchmark {
+        let mut r = StdRng::seed_from_u64(1);
+        let values: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
+        let weights: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
+        let start: Instant;
+
+        if !actor_model {
+            println!("\n===  Sequential (Rust)  ===\n");
+            start = Instant::now();
+            KnapsackGA::new(&values, &weights).run(verbose);
+        } else {
+            println!("\n===  Actor Model (Rust)  ===\n");
+            start = Instant::now();
+            KnapsackGAActor::new(&values, &weights).run(verbose)
+        }
+
+        println!("Time taken: {}ms", start.elapsed().as_millis());
+    } else {
+        benchmark_rust(verbose);
+    }
+}
+
+fn benchmark_rust(verbose: bool) {
+    use std::fs::File;
+    use std::io::Write;
+
+    const TOTAL_RUNS: usize = 30;
+    const WARMUP_RUNS: usize = 5;
+    let methods = ["Sequential", "Actor Model"];
+
+    let mut file = File::create("../resultsRust.txt").expect("Unable to create file");
 
     let mut r = StdRng::seed_from_u64(1);
     let values: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
     let weights: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
 
-    println!("\n===  Sequential (Rust)  ===\n");
-    let start = Instant::now();
-    
-    let mut ga = KnapsackGA::new();
-    ga.run(verbose, &values, &weights);
-    
-    let duration = start.elapsed();
-    println!("Time taken: {}ms", duration.as_millis());
+    for i in 0..(TOTAL_RUNS + WARMUP_RUNS) {
+        let mut times = [0u128; 2];
+
+        if i != 0 && !verbose {
+            carriage_return(3);
+        }
+        print!("[{}/{}]", i + 1, TOTAL_RUNS + WARMUP_RUNS);
+        if i < WARMUP_RUNS {
+            print!("\tWARMUP");
+        }
+        println!();
+
+        println!("[1/2]\t{}", methods[0]);
+        let start = Instant::now();
+        let mut ga = KnapsackGA::new(&values, &weights);
+        ga.run(verbose);
+        times[0] = start.elapsed().as_millis();
+
+        println!("[2/2]\t{}", methods[1]);
+        let start = Instant::now();
+        let mut ga_actor = KnapsackGAActor::new(&values, &weights);
+        ga_actor.run(verbose);
+        times[1] = start.elapsed().as_millis();
+
+        if i >= WARMUP_RUNS {
+            let line = format!("{},{}\n", times[0], times[1]);
+            file.write_all(line.as_bytes()).expect("Unable to write data");
+        }
+    }
+}
+
+fn carriage_return(amount: i32) {
+    for _ in 0..amount {
+        print!("\x1b[1A");
+        print!("\x1b[2K");
+    }
 }

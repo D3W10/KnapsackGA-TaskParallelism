@@ -1,6 +1,7 @@
 use crate::knapsack::individual::Individual;
 use rand::prelude::*;
 use rand::rngs::StdRng;
+use std::sync::Arc;
 
 const N_GENERATIONS: usize = 500;
 const POP_SIZE: usize = 100000;
@@ -10,23 +11,30 @@ const TOURNAMENT_SIZE: usize = 3;
 pub struct KnapsackGA {
     population: Vec<Individual>,
     rng: StdRng,
+    values: Arc<Vec<i32>>,
+    weights: Arc<Vec<i32>>,
 }
 
 impl KnapsackGA {
-    pub fn new() -> Self {
+    pub fn new(values: &[i32], weights: &[i32]) -> Self {
         let mut rng = StdRng::from_entropy();
         let mut population = Vec::with_capacity(POP_SIZE);
         for _ in 0..POP_SIZE {
             population.push(Individual::new_random(&mut rng));
         }
-        KnapsackGA { population, rng }
+        Self {
+            population,
+            rng,
+            values: Arc::new(values.to_vec()),
+            weights: Arc::new(weights.to_vec()),
+        }
     }
 
-    pub fn run(&mut self, verbose: bool, values: &[i32], weights: &[i32]) {
+    pub fn run(&mut self, verbose: bool) {
         for generation in 0..N_GENERATIONS {
             // Step 1 - Calculate Fitness
             for ind in &mut self.population {
-                ind.measure_fitness(values, weights);
+                ind.measure_fitness(&self.values, &self.weights);
             }
 
             // Step 2 - Print the best individual so far

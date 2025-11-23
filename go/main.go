@@ -62,7 +62,7 @@ func main() {
 func benchmarkGo(verbose bool) {
 	methods := [...]string{"Sequential", "Coroutines"}
 
-	file, err := os.Create("resultsGo.txt")
+	file, err := os.Create("../resultsGo.txt")
 	if err != nil {
 		fmt.Println("An error has occurred")
 		return

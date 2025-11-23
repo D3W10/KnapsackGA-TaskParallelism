@@ -1,5 +1,8 @@
 #!/bin/bash
 set -e
 
-javac -d out java/knapsack/*.java
+mkdir -p out
+find java/knapsack -name "*.java" > sources.txt
+javac -d out @sources.txt
+rm sources.txt
 java -cp out knapsack.Main "$@"
