@@ -18,7 +18,7 @@ fn main() {
     for arg in &args {
         if arg == "-v" {
             verbose = true;
-        } else if arg == "-c" {
+        } else if arg == "-a" {
             actor_model = true;
         } else if arg == "-b" {
             benchmark = true;

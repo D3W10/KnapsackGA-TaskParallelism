@@ -19,7 +19,7 @@ public class Main {
             for (String arg : args) {
                 if (arg.equals("-v"))
                     verbose = true;
-                else if (arg.equals("-c"))
+                else if (arg.equals("-a"))
                     actorModel = true;
                 else if (arg.equals("-l"))
                     akkaActorModel = true;

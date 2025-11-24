@@ -122,7 +122,7 @@ func (ga *KnapsackGACoroutines) Run(verbose bool, values, weights *[GeneSize]int
 		}
 		fmt.Printf("Progress %d/%d  |  %d\n", generation, NGenerations-1, best.Fitness)
 
-		// Step 3 & 4 - Find parents to mate (cross-over) & Mutation
+		// Step 3 & 4 - Find parents to mate (cross-over) & Mutate
 		nextGen := make([]Individual, 0, PopSize)
 		nextGen = append(nextGen, best)
 
