@@ -6,6 +6,7 @@ import (
 	"knapsack_ga/knapsack"
 	"math/rand"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -30,7 +31,7 @@ func main() {
 
 	r := rand.New(rand.NewSource(1))
 	var values, weights [knapsack.GeneSize]int
-	for i := 0; i < knapsack.GeneSize; i++ {
+	for i := range knapsack.GeneSize {
 		values[i] = r.Intn(100)
 		weights[i] = r.Intn(100)
 	}
@@ -74,7 +75,7 @@ func benchmarkGo(verbose bool) {
 
 	r := rand.New(rand.NewSource(1))
 	var values, weights [knapsack.GeneSize]int
-	for i := 0; i < knapsack.GeneSize; i++ {
+	for i := range knapsack.GeneSize {
 		values[i] = r.Intn(100)
 		weights[i] = r.Intn(100)
 	}
@@ -91,12 +92,12 @@ func benchmarkGo(verbose bool) {
 		}
 		fmt.Println()
 
-		fmt.Println("[1/2]\t" + methods[0])
+		fmt.Println("[1/" + strconv.Itoa(len(methods)) + "]\t" + methods[0])
 		start := time.Now()
 		knapsack.NewKnapsackGA().Run(verbose, &values, &weights)
 		times[0] = time.Since(start).Milliseconds()
 
-		fmt.Println("[2/2]\t" + methods[1])
+		fmt.Println("[2/" + strconv.Itoa(len(methods)) + "]\t" + methods[1])
 		start = time.Now()
 		knapsack.NewKnapsackGACoroutines().Run(verbose, &values, &weights)
 		times[1] = time.Since(start).Milliseconds()

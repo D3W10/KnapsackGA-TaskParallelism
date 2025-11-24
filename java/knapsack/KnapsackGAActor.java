@@ -120,7 +120,7 @@ public class KnapsackGAActor {
                 population = nextGen;
             }
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            e.printStackTrace();
         } finally {
             system.shutdown();
         }
@@ -145,16 +145,6 @@ public class KnapsackGAActor {
             }
         }
         return best;
-    }
-
-    private static class Pair<K, V> {
-        final K key;
-        final V value;
-
-        Pair(K key, V value) {
-            this.key = key;
-            this.value = value;
-        }
     }
 
     private static class FitnessTask {
@@ -209,9 +199,8 @@ public class KnapsackGAActor {
                 FitnessTask task = (FitnessTask) message;
                 List<Individual> processed = task.individuals;
                 
-                for (Individual ind : processed) {
+                for (Individual ind : processed)
                     ind.measureFitness(values, weights);
-                }
                 
                 try {
                     task.replyTo.put(new FitnessResult(processed));

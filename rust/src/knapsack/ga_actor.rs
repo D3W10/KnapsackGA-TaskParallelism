@@ -101,7 +101,7 @@ impl KnapsackGAActor {
             let (tx, rx) = mpsc::channel();
             
             let chunk_size = (self.population.len() + num_workers - 1) / num_workers;
-            let mut chunks: Vec<Vec<Individual>> = self.population.chunks(chunk_size)
+            let chunks: Vec<Vec<Individual>> = self.population.chunks(chunk_size)
                 .map(|chunk| chunk.to_vec())
                 .collect();
 

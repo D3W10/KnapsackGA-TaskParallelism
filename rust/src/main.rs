@@ -73,13 +73,13 @@ fn benchmark_rust(verbose: bool) {
         }
         println!();
 
-        println!("[1/2]\t{}", methods[0]);
+        println!("[1/{}]\t{}", methods.len(), methods[0]);
         let start = Instant::now();
         let mut ga = KnapsackGA::new(&values, &weights);
         ga.run(verbose);
         times[0] = start.elapsed().as_millis();
 
-        println!("[2/2]\t{}", methods[1]);
+        println!("[2/{}]\t{}", methods.len(), methods[1]);
         let start = Instant::now();
         let mut ga_actor = KnapsackGAActor::new(&values, &weights);
         ga_actor.run(verbose);
