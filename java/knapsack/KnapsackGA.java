@@ -10,8 +10,16 @@ public class KnapsackGA {
 
     private final Random r = new Random();
     private Individual[] population = new Individual[POP_SIZE];
+    private final int[] values = new int[Individual.GENE_SIZE];
+    private final int[] weights = new int[Individual.GENE_SIZE];
 
     public KnapsackGA() {
+        Random dataRng = new Random(1L);
+        for (int i = 0; i < Individual.GENE_SIZE; i++) {
+            values[i] = dataRng.nextInt(100);
+            weights[i] = dataRng.nextInt(100);
+        }
+        
         populateInitialPopulationRandomly();
     }
 
@@ -24,7 +32,7 @@ public class KnapsackGA {
         for (int generation = 0; generation < N_GENERATIONS; generation++) {
             // Step 1 - Calculate Fitness
             for (int i = 0; i < POP_SIZE; i++) {
-                population[i].measureFitness();
+                population[i].measureFitness(values, weights);
             }
 
             // Step 2 - Print the best individual so far

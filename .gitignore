@@ -3,3 +3,4 @@ rust/target/
 *.class
 *.csv
 *.png
+*.txt

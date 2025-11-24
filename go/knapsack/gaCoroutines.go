@@ -4,13 +4,28 @@ import (
 	"fmt"
 	"math/rand"
 	"runtime"
-	"sync"
 	"time"
 )
 
 type KnapsackGACoroutines struct {
 	Population []Individual
 	Rngs       []*rand.Rand
+}
+
+type FitnessTask struct {
+	Individuals []Individual
+}
+
+type FitnessResult struct {
+	Individuals []Individual
+}
+
+type ReproductionTask struct {
+	Parents []struct{ P1, P2 Individual }
+}
+
+type ReproductionResult struct {
+	Children []Individual
 }
 
 func NewKnapsackGACoroutines() *KnapsackGACoroutines {
@@ -35,53 +50,69 @@ func NewKnapsackGACoroutines() *KnapsackGACoroutines {
 func (ga *KnapsackGACoroutines) Run(verbose bool, values, weights *[GeneSize]int) {
 	numWorkers := runtime.NumCPU()
 
-	for generation := range NGenerations {
-		var wg sync.WaitGroup
-		chunkSize := PopSize / numWorkers
+	fitnessTasks := make(chan FitnessTask, numWorkers)
+	fitnessResults := make(chan FitnessResult, numWorkers)
 
-		// Step 1 - Calculate Fitness
-		wg.Add(numWorkers)
-		for i := range numWorkers {
-			start := i * chunkSize
-			end := start + chunkSize
-			if i == numWorkers-1 {
-				end = PopSize
-			}
-			go func(start, end int) {
-				defer wg.Done()
-				for j := start; j < end; j++ {
-					ga.Population[j].MeasureFitness(values, weights)
-				}
-			}(start, end)
-		}
-		wg.Wait()
+	reproductionTasks := make(chan ReproductionTask, numWorkers)
+	reproductionResults := make(chan ReproductionResult, numWorkers)
 
-		// Step 2 - Print the best individual so far
-		bestCandidates := make([]Individual, numWorkers)
-		wg.Add(numWorkers)
-		for i := range numWorkers {
-			start := i * chunkSize
-			end := start + chunkSize
-			if i == numWorkers-1 {
-				end = PopSize
-			}
-			go func(workerID, start, end int) {
-				defer wg.Done()
-				localBest := ga.Population[start]
-				for j := start + 1; j < end; j++ {
-					if ga.Population[j].Fitness > localBest.Fitness {
-						localBest = ga.Population[j]
+	localValues := *values
+	localWeights := *weights
+
+	for i := range numWorkers {
+		go func(id int, vals [GeneSize]int, wts [GeneSize]int, r *rand.Rand) {
+			for {
+				select {
+				case task := <-fitnessTasks:
+					processed := make([]Individual, len(task.Individuals))
+					copy(processed, task.Individuals)
+					for j := range processed {
+						processed[j].MeasureFitness(&vals, &wts)
 					}
-				}
-				bestCandidates[workerID] = localBest
-			}(i, start, end)
-		}
-		wg.Wait()
+					fitnessResults <- FitnessResult{Individuals: processed}
 
-		best := bestCandidates[0]
-		for _, candidate := range bestCandidates[1:] {
-			if candidate.Fitness > best.Fitness {
-				best = candidate
+				case task := <-reproductionTasks:
+					children := make([]Individual, 0, len(task.Parents))
+					for _, pair := range task.Parents {
+						child := pair.P1.CrossoverWith(pair.P2, r)
+						if r.Float64() < ProbMutation {
+							child.Mutate(r)
+						}
+						children = append(children, child)
+					}
+					reproductionResults <- ReproductionResult{Children: children}
+				}
+			}
+		}(i, localValues, localWeights, ga.Rngs[i])
+	}
+
+	for generation := range NGenerations {
+		// Step 1 - Calculate Fitness
+		chunkSize := (len(ga.Population) + numWorkers - 1) / numWorkers
+		numChunks := 0
+		for i := 0; i < len(ga.Population); i += chunkSize {
+			end := min(i+chunkSize, len(ga.Population))
+			chunk := make([]Individual, end-i)
+			copy(chunk, ga.Population[i:end])
+
+			fitnessTasks <- FitnessTask{
+				Individuals: chunk,
+			}
+			numChunks++
+		}
+
+		newPop := make([]Individual, 0, PopSize)
+		for i := 0; i < numChunks; i++ {
+			result := <-fitnessResults
+			newPop = append(newPop, result.Individuals...)
+		}
+		ga.Population = newPop
+
+		// Step 2 - Print best
+		best := ga.Population[0]
+		for _, ind := range ga.Population {
+			if ind.Fitness > best.Fitness {
+				best = ind
 			}
 		}
 
@@ -92,33 +123,39 @@ func (ga *KnapsackGACoroutines) Run(verbose bool, values, weights *[GeneSize]int
 		fmt.Printf("Progress %d/%d  |  %d\n", generation, NGenerations-1, best.Fitness)
 
 		// Step 3 & 4 - Find parents to mate (cross-over) & Mutation
-		newPopulation := make([]Individual, PopSize)
-		newPopulation[0] = best
+		nextGen := make([]Individual, 0, PopSize)
+		nextGen = append(nextGen, best)
 
-		wg.Add(numWorkers)
-		for i := range numWorkers {
-			start := 1 + (i * (PopSize - 1) / numWorkers)
-			end := 1 + ((i + 1) * (PopSize - 1) / numWorkers)
+		numChildrenNeeded := PopSize - 1
+		parents := make([]struct{ P1, P2 Individual }, numChildrenNeeded)
 
-			go func(workerID, start, end int) {
-				defer wg.Done()
-				rng := ga.Rngs[workerID]
-				for j := start; j < end; j++ {
-					parent1 := ga.tournament(rng)
-					parent2 := ga.tournament(rng)
+		masterRng := ga.Rngs[0]
 
-					child := parent1.CrossoverWith(parent2, rng)
-
-					if rng.Float64() < ProbMutation {
-						child.Mutate(rng)
-					}
-					newPopulation[j] = child
-				}
-			}(i, start, end)
+		for i := range numChildrenNeeded {
+			p1 := ga.tournament(masterRng)
+			p2 := ga.tournament(masterRng)
+			parents[i] = struct{ P1, P2 Individual }{p1, p2}
 		}
-		wg.Wait()
 
-		ga.Population = newPopulation
+		pairChunkSize := (len(parents) + numWorkers - 1) / numWorkers
+		numPairChunks := 0
+
+		for i := 0; i < len(parents); i += pairChunkSize {
+			end := min(i+pairChunkSize, len(parents))
+
+			chunk := make([]struct{ P1, P2 Individual }, end-i)
+			copy(chunk, parents[i:end])
+
+			reproductionTasks <- ReproductionTask{Parents: chunk}
+			numPairChunks++
+		}
+
+		for i := 0; i < numPairChunks; i++ {
+			result := <-reproductionResults
+			nextGen = append(nextGen, result.Children...)
+		}
+
+		ga.Population = nextGen
 	}
 }
 
