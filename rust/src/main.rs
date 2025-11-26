@@ -5,7 +5,7 @@ use knapsack::ga::KnapsackGA;
 use knapsack::ga_actor::KnapsackGAActor;
 use knapsack::individual::GENE_SIZE;
 use rand::prelude::*;
-use rand::rngs::StdRng;
+use rand::rngs::SmallRng;
 use std::env;
 use std::time::Instant;
 
@@ -26,7 +26,7 @@ fn main() {
     }
 
     if !benchmark {
-        let mut r = StdRng::seed_from_u64(1);
+        let mut r = SmallRng::seed_from_u64(1);
         let values: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
         let weights: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
         let start: Instant;
@@ -55,11 +55,13 @@ fn benchmark_rust(verbose: bool) {
     const WARMUP_RUNS: usize = 5;
     let methods = ["Sequential", "Actor Model"];
 
-    let mut file = File::create("../resultsRust.txt").expect("Unable to create file");
+    let mut file = File::create("../resultsRust.csv").expect("Unable to create file");
 
-    let mut r = StdRng::seed_from_u64(1);
+    let mut r = SmallRng::seed_from_u64(1);
     let values: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
     let weights: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
+
+    file.write_all("Sequential (Rust),Actor Model (Rust)\n".as_bytes()).expect("Unable to write data");
 
     for i in 0..(TOTAL_RUNS + WARMUP_RUNS) {
         let mut times = [0u128; 2];
@@ -79,6 +81,7 @@ fn benchmark_rust(verbose: bool) {
         ga.run(verbose);
         times[0] = start.elapsed().as_millis();
 
+        carriage_return(2);
         println!("[2/{}]\t{}", methods.len(), methods[1]);
         let start = Instant::now();
         let mut ga_actor = KnapsackGAActor::new(&values, &weights);
@@ -86,7 +89,11 @@ fn benchmark_rust(verbose: bool) {
         times[1] = start.elapsed().as_millis();
 
         if i >= WARMUP_RUNS {
-            let line = format!("{},{}\n", times[0], times[1]);
+            let mut line = format!("{},{}", times[0], times[1]);
+            if i != TOTAL_RUNS + WARMUP_RUNS - 1 {
+                line = line + "\n";
+            }
+
             file.write_all(line.as_bytes()).expect("Unable to write data");
         }
     }

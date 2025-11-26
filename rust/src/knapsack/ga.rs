@@ -1,6 +1,6 @@
 use crate::knapsack::individual::Individual;
 use rand::prelude::*;
-use rand::rngs::StdRng;
+use rand::rngs::SmallRng;
 use std::sync::Arc;
 
 const N_GENERATIONS: usize = 500;
@@ -10,14 +10,14 @@ const TOURNAMENT_SIZE: usize = 3;
 
 pub struct KnapsackGA {
     population: Vec<Individual>,
-    rng: StdRng,
+    rng: SmallRng,
     values: Arc<Vec<i32>>,
     weights: Arc<Vec<i32>>,
 }
 
 impl KnapsackGA {
     pub fn new(values: &[i32], weights: &[i32]) -> Self {
-        let mut rng = StdRng::from_entropy();
+        let mut rng = SmallRng::from_entropy();
         let mut population = Vec::with_capacity(POP_SIZE);
         for _ in 0..POP_SIZE {
             population.push(Individual::new_random(&mut rng));
@@ -67,7 +67,7 @@ impl KnapsackGA {
         }
     }
 
-    fn tournament<'a>(population: &'a [Individual], rng: &mut StdRng) -> &'a Individual {
+    fn tournament<'a>(population: &'a [Individual], rng: &mut SmallRng) -> &'a Individual {
         let mut best = &population[rng.gen_range(0..POP_SIZE)];
         for _ in 0..TOURNAMENT_SIZE {
             let other = &population[rng.gen_range(0..POP_SIZE)];

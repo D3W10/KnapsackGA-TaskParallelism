@@ -53,12 +53,13 @@ public class Main {
     public static void benchmarkJava(boolean verbose) {
         final String[] methods = { "Sequential", "Actor Model", "Akka Actor Model" };
 
-        try (FileWriter writer = new FileWriter("resultsJava.txt")) {
+        try (FileWriter writer = new FileWriter("resultsJava.csv")) {
+            writer.append("Sequential (Java),Actor Model (Java),Akka Actor Model (Java)\n");
             for (int i = 0; i < TOTAL_RUNS + WARMUP_RUNS; i++) {
                 long[] times = new long[methods.length];
 
                 if (i != 0 && !verbose)
-                    carriageReturn(3);
+                    carriageReturn(4);
                 System.out.println("[" + (i + 1) + "/" + (TOTAL_RUNS + WARMUP_RUNS) + "]" + (i < WARMUP_RUNS ? "\tWARMUP" : ""));
 
                 System.out.println("[1/" + methods.length + "]\t" + methods[0]);
@@ -66,11 +67,13 @@ public class Main {
                 new KnapsackGAActor().run(verbose);
                 times[0] = System.currentTimeMillis() - ms;
 
+                carriageReturn(2);
                 System.out.println("[2/" + methods.length + "]\t" + methods[1]);
                 ms = System.currentTimeMillis();
                 new KnapsackGA().run(verbose);
                 times[1] = System.currentTimeMillis() - ms;
 
+                carriageReturn(2);
                 System.out.println("[3/" + methods.length + "]\t" + methods[2]);
                 ms = System.currentTimeMillis();
                 new KnapsackGAAkka().run(verbose);
@@ -79,7 +82,7 @@ public class Main {
                 if (i >= WARMUP_RUNS) {
                     writer.append(Arrays.stream(times).mapToObj(Long::toString).collect(Collectors.joining(",")));
 
-                    if (i == TOTAL_RUNS + WARMUP_RUNS - 1)
+                    if (i != TOTAL_RUNS + WARMUP_RUNS - 1)
                         writer.append("\n");
                 }
             }

@@ -72,7 +72,7 @@ func main() {
 func benchmarkGo(verbose bool) {
 	methods := [...]string{"Sequential", "Coroutines", "Actor Model"}
 
-	file, err := os.Create("../resultsGo.txt")
+	file, err := os.Create("../resultsGo.csv")
 	if err != nil {
 		fmt.Println("An error has occurred")
 		return
@@ -88,6 +88,8 @@ func benchmarkGo(verbose bool) {
 		values[i] = r.Intn(100)
 		weights[i] = r.Intn(100)
 	}
+
+	writer.WriteString("Sequential (Go),Coroutines (Go),Actor Model (Go)\n")
 
 	for i := range TOTAL_RUNS + WARMUP_RUNS {
 		var times [3]int64
@@ -106,18 +108,25 @@ func benchmarkGo(verbose bool) {
 		knapsack.NewKnapsackGA().Run(verbose, &values, &weights)
 		times[0] = time.Since(start).Milliseconds()
 
+		carriageReturn(2)
 		fmt.Println("[2/" + strconv.Itoa(len(methods)) + "]\t" + methods[1])
 		start = time.Now()
 		knapsack.NewKnapsackGACoroutines().Run(verbose, &values, &weights)
 		times[1] = time.Since(start).Milliseconds()
 
+		carriageReturn(2)
 		fmt.Println("[3/" + strconv.Itoa(len(methods)) + "]\t" + methods[2])
 		start = time.Now()
 		knapsack.NewKnapsackGAActor().Run(verbose, &values, &weights)
 		times[2] = time.Since(start).Milliseconds()
 
 		if i >= WARMUP_RUNS {
-			line := fmt.Sprintf("%d,%d,%d\n", times[0], times[1], times[2])
+			line := fmt.Sprintf("%d,%d,%d", times[0], times[1], times[2])
+
+			if i != TOTAL_RUNS+WARMUP_RUNS-1 {
+				line = line + "\n"
+			}
+
 			if _, err := writer.WriteString(line); err != nil {
 				fmt.Println("Write error:", err)
 				return
