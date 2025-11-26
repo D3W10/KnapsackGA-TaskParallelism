@@ -3,8 +3,13 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy import stats
 import numpy as np
+import os
 
 # Read the CSV file
+if not os.path.exists('results.csv'):
+    print("Error: results.csv not found.")
+    exit(1)
+
 df = pd.read_csv('results.csv')
 
 # Display basic statistics
@@ -13,43 +18,27 @@ print(df.describe())
 print("\n")
 
 # Create boxplot
-plt.figure(figsize=(12, 6))
+plt.figure(figsize=(14, 8))
 df.boxplot(grid=False)
 plt.ylabel('Time (ms)')
 plt.title('Performance Comparison: Execution Time Distribution')
 plt.xticks(rotation=45, ha='right')
 plt.tight_layout()
-plt.savefig('boxplot.png', dpi=300, bbox_inches='tight')
+plt.savefig('report/assets/boxplot.png', dpi=300, bbox_inches='tight')
+print("Generated boxplot.png")
 
-df_no_seq = df.drop(columns=['Sequential'])
-plt.figure(figsize=(12, 6))
-df_no_seq.boxplot(grid=False)
-plt.ylabel('Time (ms)')
-plt.title('Performance Comparison: Execution Time Distribution (Excluding Sequential)')
-plt.xticks(rotation=45, ha='right')
-plt.tight_layout()
-plt.savefig('boxplot_no_sequential.png', dpi=300, bbox_inches='tight')
-
-plt.figure(figsize=(12, 6))
+# Create dotted graph
+plt.figure(figsize=(14, 8))
 for col in df.columns:
     plt.plot(np.arange(1, len(df)+1), df[col], linestyle=':', marker='o', label=col, alpha=0.7)
 plt.ylabel('Time (ms)')
 plt.xlabel('Run (index)')
 plt.title('All Individual Execution Times (Dotted Lines)')
-plt.legend()
+plt.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
 plt.tight_layout()
-plt.savefig('dotted.png', dpi=300, bbox_inches='tight')
+plt.savefig('report/assets/dotted.png', dpi=300, bbox_inches='tight')
+print("Generated dotted.png")
 
-plt.figure(figsize=(12, 6))
-for col in df.columns:
-    if col != 'Sequential':
-        plt.plot(np.arange(1, len(df)+1), df[col], linestyle=':', marker='o', label=col, alpha=0.7)
-plt.ylabel('Time (ms)')
-plt.xlabel('Run (index)')
-plt.title('All Individual Execution Times (Dotted Lines)')
-plt.legend()
-plt.tight_layout()
-plt.savefig('dotted_no_sequential.png', dpi=300, bbox_inches='tight')
 
 print("\n=== Statistical Analysis ===\n")
 
