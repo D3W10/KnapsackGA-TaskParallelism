@@ -40,41 +40,35 @@ public class KnapsackGAActor {
 
     public void run(boolean verbose) {
         int numWorkers = Runtime.getRuntime().availableProcessors();
-        ActorSystem system = new ActorSystem(numWorkers);
-        List<ActorRef> workers = new ArrayList<>();
+        ActorSystem system = new ActorSystem(numWorkers * 3);
+        BlockingQueue<Individual> resultQueue = new ArrayBlockingQueue<>(POP_SIZE);
+        List<ActorRef> crossoverActors = new ArrayList<>();
 
         for (int i = 0; i < numWorkers; i++) {
-            workers.add(system.actorOf(Behaviors.supervise(
-                new Worker(values.clone(), weights.clone()), 
+            ActorRef fitnessActor = system.actorOf(Behaviors.supervise(
+                new FitnessActor(values.clone(), weights.clone(), resultQueue),
                 SupervisionStrategy.RESTART
-            )));
+            ));
+
+            ActorRef mutationActor = system.actorOf(Behaviors.supervise(
+                new MutationActor(fitnessActor),
+                SupervisionStrategy.RESTART
+            ));
+
+            ActorRef crossoverActor = system.actorOf(Behaviors.supervise(
+                new CrossoverActor(mutationActor),
+                SupervisionStrategy.RESTART
+            ));
+            
+            crossoverActors.add(crossoverActor);
         }
 
         try {
             for (int generation = 0; generation < N_GENERATIONS; generation++) {
-                // Step 1 - Calculate Fitness
-                BlockingQueue<FitnessResult> fitnessQueue = new ArrayBlockingQueue<>(numWorkers);
-                
-                int chunkSize = (population.size() + numWorkers - 1) / numWorkers;
-                int numChunks = 0;
-
-                for (int i = 0; i < population.size(); i += chunkSize) {
-                    int end = Math.min(i + chunkSize, population.size());
-                    List<Individual> chunk = new ArrayList<>(end - i);
-                    for (int j = i; j < end; j++) {
-                        chunk.add(new Individual(population.get(j)));
-                    }
-                    
-                    workers.get(numChunks % numWorkers).tell(new FitnessTask(chunk, fitnessQueue));
-                    numChunks++;
+                // Step 1 - Calculate Fitness for initial population (only gen 0)
+                for (Individual ind : population) {
+                    ind.measureFitness(values, weights);
                 }
-
-                List<Individual> newPop = new ArrayList<>(POP_SIZE);
-                for (int i = 0; i < numChunks; i++) {
-                    FitnessResult result = fitnessQueue.take();
-                    newPop.addAll(result.individuals);
-                }
-                population = newPop;
 
                 // Step 2 - Print the best individual so far
                 Individual best = bestOfPopulation();
@@ -87,36 +81,19 @@ public class KnapsackGAActor {
                 // Step 3 & 4 - Find parents to mate (cross-over) and Mutate
                 List<Individual> nextGen = new ArrayList<>(POP_SIZE);
                 nextGen.add(best);
-
-                int numChildrenNeeded = POP_SIZE - 1;
-                List<Pair<Individual, Individual>> parents = new ArrayList<>(numChildrenNeeded);
                 
+                int numChildrenNeeded = POP_SIZE - 1;
                 for (int i = 0; i < numChildrenNeeded; i++) {
                     Individual p1 = tournament(population, TOURNAMENT_SIZE, r);
                     Individual p2 = tournament(population, TOURNAMENT_SIZE, r);
-                    parents.add(new Pair<>(p1, p2));
+
+                    crossoverActors.get(i % numWorkers).tell(new Pair<>(p1, p2));
                 }
 
-                BlockingQueue<ReproductionResult> reproductionQueue = new ArrayBlockingQueue<>(numWorkers);
-                int pairChunkSize = (parents.size() + numWorkers - 1) / numWorkers;
-                int numPairChunks = 0;
-
-                for (int i = 0; i < parents.size(); i += pairChunkSize) {
-                    int end = Math.min(i + pairChunkSize, parents.size());
-                    List<Pair<Individual, Individual>> chunk = new ArrayList<>(end - i);
-                    for (Pair<Individual, Individual> pair : parents.subList(i, end)) {
-                        chunk.add(new Pair<>(new Individual(pair.key), new Individual(pair.value)));
-                    }
-                    
-                    workers.get(numPairChunks % numWorkers).tell(new ReproductionTask(chunk, reproductionQueue));
-                    numPairChunks++;
+                for (int i = 0; i < numChildrenNeeded; i++) {
+                    nextGen.add(resultQueue.take());
                 }
 
-                for (int i = 0; i < numPairChunks; i++) {
-                    ReproductionResult result = reproductionQueue.take();
-                    nextGen.addAll(result.children);
-                }
-                
                 population = nextGen;
             }
         } catch (InterruptedException e) {
@@ -147,80 +124,63 @@ public class KnapsackGAActor {
         return best;
     }
 
-    private static class FitnessTask {
-        final List<Individual> individuals;
-        final BlockingQueue<FitnessResult> replyTo;
-
-        FitnessTask(List<Individual> individuals, BlockingQueue<FitnessResult> replyTo) {
-            this.individuals = individuals;
-            this.replyTo = replyTo;
-        }
-    }
-
-    private static class FitnessResult {
-        final List<Individual> individuals;
-
-        FitnessResult(List<Individual> individuals) {
-            this.individuals = individuals;
-        }
-    }
-
-    private static class ReproductionTask {
-        final List<Pair<Individual, Individual>> parents;
-        final BlockingQueue<ReproductionResult> replyTo;
-
-        ReproductionTask(List<Pair<Individual, Individual>> parents, BlockingQueue<ReproductionResult> replyTo) {
-            this.parents = parents;
-            this.replyTo = replyTo;
-        }
-    }
-
-    private static class ReproductionResult {
-        final List<Individual> children;
-
-        ReproductionResult(List<Individual> children) {
-            this.children = children;
-        }
-    }
-
-    private static class Worker implements Actor {
+    private static class CrossoverActor implements Actor {
         private final Random r = new Random();
-        private final int[] values;
-        private final int[] weights;
+        private final ActorRef nextStage;
 
-        public Worker(int[] values, int[] weights) {
-            this.values = values;
-            this.weights = weights;
+        public CrossoverActor(ActorRef nextStage) {
+            this.nextStage = nextStage;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void receive(Object message) {
+            if (message instanceof Pair) {
+                Pair<Individual, Individual> parents = (Pair<Individual, Individual>) message;
+                Individual child = parents.key.crossoverWith(parents.value, r);
+                nextStage.tell(child);
+            }
+        }
+    }
+
+    private static class MutationActor implements Actor {
+        private final Random r = new Random();
+        private final ActorRef nextStage;
+
+        public MutationActor(ActorRef nextStage) {
+            this.nextStage = nextStage;
         }
 
         @Override
         public void receive(Object message) {
-            if (message instanceof FitnessTask) {
-                FitnessTask task = (FitnessTask) message;
-                List<Individual> processed = task.individuals;
-                
-                for (Individual ind : processed)
-                    ind.measureFitness(values, weights);
-                
-                try {
-                    task.replyTo.put(new FitnessResult(processed));
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
+            if (message instanceof Individual) {
+                Individual ind = (Individual) message;
+                if (r.nextDouble() < PROB_MUTATION) {
+                    ind.mutate(r);
                 }
-            } else if (message instanceof ReproductionTask) {
-                ReproductionTask task = (ReproductionTask) message;
-                List<Individual> children = new ArrayList<>(task.parents.size());
+                nextStage.tell(ind);
+            }
+        }
+    }
 
-                for (Pair<Individual, Individual> pair : task.parents) {
-                    Individual child = pair.key.crossoverWith(pair.value, r);
-                    if (r.nextDouble() < PROB_MUTATION) {
-                        child.mutate(r);
-                    }
-                    children.add(child);
-                }
+    private static class FitnessActor implements Actor {
+        private final int[] values;
+        private final int[] weights;
+        private final BlockingQueue<Individual> resultQueue;
 
+        public FitnessActor(int[] values, int[] weights, BlockingQueue<Individual> resultQueue) {
+            this.values = values;
+            this.weights = weights;
+            this.resultQueue = resultQueue;
+        }
+
+        @Override
+        public void receive(Object message) {
+            if (message instanceof Individual) {
+                Individual ind = (Individual) message;
+                ind.measureFitness(values, weights);
                 try {
-                    task.replyTo.put(new ReproductionResult(children));
+                    resultQueue.put(ind);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }

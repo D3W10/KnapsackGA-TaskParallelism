@@ -3,6 +3,7 @@ mod actormodel;
 
 use knapsack::ga::KnapsackGA;
 use knapsack::ga_actor::KnapsackGAActor;
+use knapsack::ga_channels::KnapsackGAChannels;
 use knapsack::individual::GENE_SIZE;
 use rand::prelude::*;
 use rand::rngs::SmallRng;
@@ -13,6 +14,7 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     let mut verbose = false;
     let mut actor_model = false;
+    let mut channels = false;
     let mut benchmark = false;
 
     for arg in &args {
@@ -20,6 +22,8 @@ fn main() {
             verbose = true;
         } else if arg == "-a" {
             actor_model = true;
+        } else if arg == "-c" {
+            channels = true;
         } else if arg == "-b" {
             benchmark = true;
         }
@@ -31,14 +35,20 @@ fn main() {
         let weights: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
         let start: Instant;
 
-        if !actor_model {
+        if !actor_model && !channels {
             println!("\n===  Sequential (Rust)  ===\n");
             start = Instant::now();
             KnapsackGA::new(&values, &weights).run(verbose);
-        } else {
+        } else if actor_model {
             println!("\n===  Actor Model (Rust)  ===\n");
             start = Instant::now();
             KnapsackGAActor::new(&values, &weights).run(verbose)
+        } else if channels {
+            println!("\n===  Channels (Rust)  ===\n");
+            start = Instant::now();
+            KnapsackGAChannels::new(&values, &weights).run(verbose)
+        } else {
+            start = Instant::now();
         }
 
         println!("Time taken: {}ms", start.elapsed().as_millis());
@@ -53,7 +63,7 @@ fn benchmark_rust(verbose: bool) {
 
     const TOTAL_RUNS: usize = 30;
     const WARMUP_RUNS: usize = 5;
-    let methods = ["Sequential", "Actor Model"];
+    let methods = ["Sequential", "Actor Model", "Channels"];
 
     let mut file = File::create("../resultsRust.csv").expect("Unable to create file");
 
@@ -61,10 +71,10 @@ fn benchmark_rust(verbose: bool) {
     let values: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
     let weights: Vec<i32> = (0..GENE_SIZE).map(|_| r.gen_range(0..100)).collect();
 
-    file.write_all("Sequential (Rust),Actor Model (Rust)\n".as_bytes()).expect("Unable to write data");
+    file.write_all("Sequential (Rust),Actor Model (Rust),Channels (Rust)\n".as_bytes()).expect("Unable to write data");
 
     for i in 0..(TOTAL_RUNS + WARMUP_RUNS) {
-        let mut times = [0u128; 2];
+        let mut times = [0u128; 3];
 
         if i != 0 && !verbose {
             carriage_return(3);
@@ -88,8 +98,15 @@ fn benchmark_rust(verbose: bool) {
         ga_actor.run(verbose);
         times[1] = start.elapsed().as_millis();
 
+        carriage_return(2);
+        println!("[3/{}]\t{}", methods.len(), methods[2]);
+        let start = Instant::now();
+        let mut ga_channels = KnapsackGAChannels::new(&values, &weights);
+        ga_channels.run(verbose);
+        times[2] = start.elapsed().as_millis();
+
         if i >= WARMUP_RUNS {
-            let mut line = format!("{},{}", times[0], times[1]);
+            let mut line = format!("{},{},{}", times[0], times[1], times[2]);
             if i != TOTAL_RUNS + WARMUP_RUNS - 1 {
                 line = line + "\n";
             }

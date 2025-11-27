@@ -18,10 +18,10 @@ pub struct KnapsackGA {
 impl KnapsackGA {
     pub fn new(values: &[i32], weights: &[i32]) -> Self {
         let mut rng = SmallRng::from_entropy();
-        let mut population = Vec::with_capacity(POP_SIZE);
-        for _ in 0..POP_SIZE {
-            population.push(Individual::new_random(&mut rng));
-        }
+        let population: Vec<Individual> = (0..POP_SIZE)
+            .map(|_| Individual::new_random(&mut rng))
+            .collect();
+
         Self {
             population,
             rng,

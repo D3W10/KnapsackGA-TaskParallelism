@@ -3,3 +3,11 @@ rust/target/
 *.class
 *.csv
 *.png
+
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc

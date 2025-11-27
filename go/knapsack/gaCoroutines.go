@@ -10,22 +10,7 @@ import (
 type KnapsackGACoroutines struct {
 	Population []Individual
 	Rngs       []*rand.Rand
-}
-
-type FitnessTask struct {
-	Individuals []Individual
-}
-
-type FitnessResult struct {
-	Individuals []Individual
-}
-
-type ReproductionTask struct {
-	Parents []struct{ P1, P2 Individual }
-}
-
-type ReproductionResult struct {
-	Children []Individual
+	MainRng    *rand.Rand
 }
 
 func NewKnapsackGACoroutines() *KnapsackGACoroutines {
@@ -36,77 +21,60 @@ func NewKnapsackGACoroutines() *KnapsackGACoroutines {
 		rngs[i] = rand.New(source)
 	}
 
+	mainSource := rand.NewSource(time.Now().UnixNano() + int64(numWorkers))
+	mainRng := rand.New(mainSource)
+
 	population := make([]Individual, PopSize)
 	for i := range PopSize {
-		population[i] = CreateRandomIndividual(rngs[0])
+		population[i] = CreateRandomIndividual(mainRng)
 	}
 
 	return &KnapsackGACoroutines{
 		Population: population,
 		Rngs:       rngs,
+		MainRng:    mainRng,
 	}
 }
 
 func (ga *KnapsackGACoroutines) Run(verbose bool, values, weights *[GeneSize]int) {
 	numWorkers := runtime.NumCPU()
-
-	fitnessTasks := make(chan FitnessTask, numWorkers)
-	fitnessResults := make(chan FitnessResult, numWorkers)
-
-	reproductionTasks := make(chan ReproductionTask, numWorkers)
-	reproductionResults := make(chan ReproductionResult, numWorkers)
-
-	localValues := *values
-	localWeights := *weights
+	crossoverChan := make(chan struct{ P1, P2 Individual }, PopSize)
+	mutationChan := make(chan Individual, PopSize)
+	fitnessChan := make(chan Individual, PopSize)
+	resultChan := make(chan Individual, PopSize)
 
 	for i := range numWorkers {
-		go func(id int, vals [GeneSize]int, wts [GeneSize]int, r *rand.Rand) {
-			for {
-				select {
-				case task := <-fitnessTasks:
-					processed := make([]Individual, len(task.Individuals))
-					copy(processed, task.Individuals)
-					for j := range processed {
-						processed[j].MeasureFitness(&vals, &wts)
-					}
-					fitnessResults <- FitnessResult{Individuals: processed}
-
-				case task := <-reproductionTasks:
-					children := make([]Individual, 0, len(task.Parents))
-					for _, pair := range task.Parents {
-						child := pair.P1.CrossoverWith(pair.P2, r)
-						if r.Float64() < ProbMutation {
-							child.Mutate(r)
-						}
-						children = append(children, child)
-					}
-					reproductionResults <- ReproductionResult{Children: children}
-				}
+		go func(r *rand.Rand) {
+			for pair := range crossoverChan {
+				child := pair.P1.CrossoverWith(pair.P2, r)
+				mutationChan <- child
 			}
-		}(i, localValues, localWeights, ga.Rngs[i])
+		}(ga.Rngs[i])
+
+		go func(r *rand.Rand) {
+			for ind := range mutationChan {
+				if r.Float64() < ProbMutation {
+					ind.Mutate(r)
+				}
+				fitnessChan <- ind
+			}
+		}(ga.Rngs[i])
+
+		go func(vals, wts *[GeneSize]int) {
+			for ind := range fitnessChan {
+				ind.MeasureFitness(vals, wts)
+				resultChan <- ind
+			}
+		}(values, weights)
 	}
 
 	for generation := range NGenerations {
-		// Step 1 - Calculate Fitness
-		chunkSize := (len(ga.Population) + numWorkers - 1) / numWorkers
-		numChunks := 0
-		for i := 0; i < len(ga.Population); i += chunkSize {
-			end := min(i+chunkSize, len(ga.Population))
-			chunk := make([]Individual, end-i)
-			copy(chunk, ga.Population[i:end])
-
-			fitnessTasks <- FitnessTask{
-				Individuals: chunk,
+		// Step 1 - Calculate Fitness for Gen 0 locally
+		if generation == 0 {
+			for i := range ga.Population {
+				ga.Population[i].MeasureFitness(values, weights)
 			}
-			numChunks++
 		}
-
-		newPop := make([]Individual, 0, PopSize)
-		for i := 0; i < numChunks; i++ {
-			result := <-fitnessResults
-			newPop = append(newPop, result.Individuals...)
-		}
-		ga.Population = newPop
 
 		// Step 2 - Print best
 		best := ga.Population[0]
@@ -127,36 +95,25 @@ func (ga *KnapsackGACoroutines) Run(verbose bool, values, weights *[GeneSize]int
 		nextGen = append(nextGen, best)
 
 		numChildrenNeeded := PopSize - 1
-		parents := make([]struct{ P1, P2 Individual }, numChildrenNeeded)
 
-		masterRng := ga.Rngs[0]
-
-		for i := range numChildrenNeeded {
-			p1 := ga.tournament(masterRng)
-			p2 := ga.tournament(masterRng)
-			parents[i] = struct{ P1, P2 Individual }{p1, p2}
+		for range numChildrenNeeded {
+			p1 := ga.tournament(ga.MainRng)
+			p2 := ga.tournament(ga.MainRng)
+			crossoverChan <- struct{ P1, P2 Individual }{p1, p2}
 		}
 
-		pairChunkSize := (len(parents) + numWorkers - 1) / numWorkers
-		numPairChunks := 0
-
-		for i := 0; i < len(parents); i += pairChunkSize {
-			end := min(i+pairChunkSize, len(parents))
-
-			chunk := make([]struct{ P1, P2 Individual }, end-i)
-			copy(chunk, parents[i:end])
-
-			reproductionTasks <- ReproductionTask{Parents: chunk}
-			numPairChunks++
-		}
-
-		for i := 0; i < numPairChunks; i++ {
-			result := <-reproductionResults
-			nextGen = append(nextGen, result.Children...)
+		for range numChildrenNeeded {
+			child := <-resultChan
+			nextGen = append(nextGen, child)
 		}
 
 		ga.Population = nextGen
 	}
+
+	close(crossoverChan)
+	close(mutationChan)
+	close(fitnessChan)
+	close(resultChan)
 }
 
 func (ga *KnapsackGACoroutines) tournament(rng *rand.Rand) Individual {

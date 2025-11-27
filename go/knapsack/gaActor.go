@@ -29,50 +29,42 @@ func NewKnapsackGAActor() *KnapsackGAActor {
 	}
 }
 
-type ActorFitnessTask struct {
-	Individuals []Individual
-	ReplyTo     chan ActorFitnessResult
+type CrossoverActor struct {
+	Rng       *rand.Rand
+	NextStage *ActorRef
 }
 
-type ActorFitnessResult struct {
-	Individuals []Individual
+func (a *CrossoverActor) Receive(message interface{}) {
+	if parents, ok := message.(struct{ P1, P2 Individual }); ok {
+		child := parents.P1.CrossoverWith(parents.P2, a.Rng)
+		a.NextStage.Tell(child)
+	}
 }
 
-type ActorReproductionTask struct {
-	Parents []struct{ P1, P2 Individual }
-	ReplyTo chan ActorReproductionResult
+type MutationActor struct {
+	Rng       *rand.Rand
+	NextStage *ActorRef
 }
 
-type ActorReproductionResult struct {
-	Children []Individual
+func (a *MutationActor) Receive(message interface{}) {
+	if ind, ok := message.(Individual); ok {
+		if a.Rng.Float64() < ProbMutation {
+			ind.Mutate(a.Rng)
+		}
+		a.NextStage.Tell(ind)
+	}
 }
 
-type Worker struct {
+type FitnessActor struct {
 	Values  [GeneSize]int
 	Weights [GeneSize]int
-	Rng     *rand.Rand
+	ReplyTo chan Individual
 }
 
-func (w *Worker) Receive(message interface{}) {
-	switch msg := message.(type) {
-	case ActorFitnessTask:
-		processed := make([]Individual, len(msg.Individuals))
-		copy(processed, msg.Individuals)
-		for i := range processed {
-			processed[i].MeasureFitness(&w.Values, &w.Weights)
-		}
-		msg.ReplyTo <- ActorFitnessResult{Individuals: processed}
-
-	case ActorReproductionTask:
-		children := make([]Individual, 0, len(msg.Parents))
-		for _, pair := range msg.Parents {
-			child := pair.P1.CrossoverWith(pair.P2, w.Rng)
-			if w.Rng.Float64() < ProbMutation {
-				child.Mutate(w.Rng)
-			}
-			children = append(children, child)
-		}
-		msg.ReplyTo <- ActorReproductionResult{Children: children}
+func (a *FitnessActor) Receive(message interface{}) {
+	if ind, ok := message.(Individual); ok {
+		ind.MeasureFitness(&a.Values, &a.Weights)
+		a.ReplyTo <- ind
 	}
 }
 
@@ -82,42 +74,40 @@ func (ga *KnapsackGAActor) Run(verbose bool, values, weights *[GeneSize]int) {
 
 	numWorkers := runtime.NumCPU()
 	system := NewActorSystem()
-	workers := make([]*ActorRef, numWorkers)
+
+	resultQueue := make(chan Individual, PopSize)
+	crossoverActors := make([]*ActorRef, numWorkers)
 
 	for i := range numWorkers {
 		source := rand.NewSource(time.Now().UnixNano() + int64(i))
 		workerRng := rand.New(source)
-		workers[i] = system.ActorOf(&Worker{
+
+		fitnessActor := system.ActorOf(&FitnessActor{
 			Values:  *values,
 			Weights: *weights,
-			Rng:     workerRng,
+			ReplyTo: resultQueue,
 		})
+
+		mutationActor := system.ActorOf(&MutationActor{
+			Rng:       workerRng,
+			NextStage: fitnessActor,
+		})
+
+		crossoverActor := system.ActorOf(&CrossoverActor{
+			Rng:       workerRng,
+			NextStage: mutationActor,
+		})
+
+		crossoverActors[i] = crossoverActor
 	}
 
 	for generation := range NGenerations {
-		// Step 1 - Calculate Fitness
-		fitnessQueue := make(chan ActorFitnessResult, numWorkers)
-		chunkSize := (len(ga.Population) + numWorkers - 1) / numWorkers
-		numChunks := 0
-
-		for i := 0; i < len(ga.Population); i += chunkSize {
-			end := min(i+chunkSize, len(ga.Population))
-			chunk := make([]Individual, end-i)
-			copy(chunk, ga.Population[i:end])
-
-			workers[numChunks%numWorkers].Tell(ActorFitnessTask{
-				Individuals: chunk,
-				ReplyTo:     fitnessQueue,
-			})
-			numChunks++
+		// Step 1 - Calculate Fitness for Gen 0 locally
+		if generation == 0 {
+			for i := range ga.Population {
+				ga.Population[i].MeasureFitness(values, weights)
+			}
 		}
-
-		newPop := make([]Individual, 0, PopSize)
-		for i := 0; i < numChunks; i++ {
-			result := <-fitnessQueue
-			newPop = append(newPop, result.Individuals...)
-		}
-		ga.Population = newPop
 
 		// Step 2 - Print best
 		best := ga.bestOfPopulation()
@@ -132,33 +122,17 @@ func (ga *KnapsackGAActor) Run(verbose bool, values, weights *[GeneSize]int) {
 		nextGen = append(nextGen, best)
 
 		numChildrenNeeded := PopSize - 1
-		parents := make([]struct{ P1, P2 Individual }, numChildrenNeeded)
 
 		for i := range numChildrenNeeded {
 			p1 := ga.tournament()
 			p2 := ga.tournament()
-			parents[i] = struct{ P1, P2 Individual }{p1, p2}
+
+			crossoverActors[i%numWorkers].Tell(struct{ P1, P2 Individual }{p1, p2})
 		}
 
-		reproductionQueue := make(chan ActorReproductionResult, numWorkers)
-		pairChunkSize := (len(parents) + numWorkers - 1) / numWorkers
-		numPairChunks := 0
-
-		for i := 0; i < len(parents); i += pairChunkSize {
-			end := min(i+pairChunkSize, len(parents))
-			chunk := make([]struct{ P1, P2 Individual }, end-i)
-			copy(chunk, parents[i:end])
-
-			workers[numPairChunks%numWorkers].Tell(ActorReproductionTask{
-				Parents: chunk,
-				ReplyTo: reproductionQueue,
-			})
-			numPairChunks++
-		}
-
-		for i := 0; i < numPairChunks; i++ {
-			result := <-reproductionQueue
-			nextGen = append(nextGen, result.Children...)
+		for range numChildrenNeeded {
+			child := <-resultQueue
+			nextGen = append(nextGen, child)
 		}
 
 		ga.Population = nextGen

@@ -1,14 +1,30 @@
 #!/bin/bash
 set -e
 
-echo "Running Java benchmark..."
-./build-java.sh -b
+SKIP_BUILD=0
 
-echo "Running Rust benchmark..."
-./build-rust.sh -b
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -s)
+            SKIP_BUILD=1
+            shift
+            ;;
+        *)
+            shift
+            ;;
+    esac
+done
 
-echo "Running Go benchmark..."
-./build-go.sh -b
+if [ "$SKIP_BUILD" -eq 0 ]; then
+    echo "Running Java benchmark..."
+    ./build-java.sh -b
+
+    echo "Running Rust benchmark..."
+    ./build-rust.sh -b
+
+    echo "Running Go benchmark..."
+    ./build-go.sh -b
+fi
 
 echo "Combining results..."
 if [ -f "resultsJava.csv" ] && [ -f "resultsRust.csv" ] && [ -f "resultsGo.csv" ]; then
